@@ -79,3 +79,25 @@ test('busca por nome é codificada e GET não envia corpo', async (t) => {
   assert.equal(call.url, '/api/restaurantes/busca?nome=Caf%C3%A9%20%26%20P%C3%A3o');
   assert.equal(call.options.body, undefined);
 });
+
+test('estimativa envia restaurante e coordenadas na query string', async (t) => {
+  let call;
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    call = { url, options };
+    return Response.json({ distanciaKm: 1.45, dentroDoRaio: true });
+  });
+  assert.equal((await api.estimarEntrega(3, -23.5514, -46.6558)).distanciaKm, 1.45);
+  assert.equal(call.url, '/api/entregas/estimativa?restauranteId=3&latitude=-23.5514&longitude=-46.6558');
+  assert.equal(call.options.method, 'GET');
+});
+
+test('rota da entrega e exclusão de motoboy usam as rotas REST corretas', async (t) => {
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    calls.push({ url, method: options.method });
+    return options.method === 'DELETE' ? { status: 204, text() { throw new Error('sem corpo'); } } : Response.json({ trajeto: [] });
+  });
+  await api.getRotaEntrega(567);
+  assert.equal(await api.deleteMotoboy(89), null);
+  assert.deepEqual(calls, [{ url: '/api/entregas/567/rota', method: 'GET' }, { url: '/api/motoboys/89', method: 'DELETE' }]);
+});

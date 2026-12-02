@@ -86,7 +86,7 @@ export function Modal({ title, subtitle, children, onClose, size = 'md' }) {
   close.current = onClose;
   useEffect(() => {
     const previousFocus = document.activeElement;
-    const focusable = () => [...dialog.current.querySelectorAll('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex="0"]')];
+    const focusable = () => [...dialog.current.querySelectorAll('a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex="0"]')];
     if (!dialog.current.contains(document.activeElement)) focusable()[0]?.focus();
     function handleKey(e) {
       if (e.key === 'Escape') close.current();

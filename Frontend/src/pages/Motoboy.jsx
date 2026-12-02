@@ -1,12 +1,13 @@
 import { Bike, RefreshCcw } from 'lucide-react';
 import EntregaCard from '../components/EntregaCard';
 import { Button, EmptyState, PageTitle } from '../components/UI';
-import { canAccept, isActive, newestFirst } from '../lib/format';
+import { canAccept, dateTime, isActive, isBlocked, newestFirst } from '../lib/format';
 
 export default function Motoboy({ view, profile, entregas, disponiveis, onAccept, onAdvance, onDetails, onAvailability, onRefresh, busy, disabled }) {
   const active = entregas.find(isActive);
   const accepting = canAccept(profile, entregas) && !disabled && !busy;
   const reason = !profile.ativo ? 'Cadastro inativo. Ative seu cadastro para aceitar entregas.'
+    : isBlocked(profile) ? `Você está bloqueado até ${dateTime(profile.bloqueadoAte)} porque a última entrega foi concluída com atraso.`
     : active ? 'Você já tem uma entrega ativa. Conclua antes de aceitar outra.'
     : !profile.disponivel ? 'Você está indisponível. Ative sua disponibilidade para aceitar entregas.' : null;
   const history = newestFirst(entregas.filter((e) => !isActive(e)));

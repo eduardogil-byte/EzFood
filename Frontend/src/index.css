@@ -98,6 +98,29 @@ button:disabled { cursor: not-allowed; }
 .toast button { pointer-events:auto; }
 textarea.input-base { resize:vertical; }
 fieldset { min-width:0; }
+/* Mapas (Leaflet + OpenStreetMap) */
+.map-box { position:relative; isolation:isolate; overflow:hidden; border:1px solid #E6D9CD; border-radius:14px; background:#F5EFE8; }
+.map-box .leaflet-container { font-family:inherit; background:#F5EFE8; }
+.map-box .leaflet-control-attribution { font-size:10px; }
+.ez-pin-icon { background:transparent; border:0; }
+.map-pin { position:relative; display:block; width:30px; height:30px; border-radius:50% 50% 50% 0; transform:rotate(-45deg); background:#C2410C; border:3px solid #fff; box-shadow:0 4px 12px rgba(17,24,39,.35); }
+.map-pin::after { content:''; position:absolute; top:7px; left:7px; width:10px; height:10px; border-radius:50%; background:#fff; }
+.map-pin-retirada { background:#111827; }
+.map-legend { display:flex; flex-wrap:wrap; align-items:center; gap:14px; font-size:12px; color:#41464d; }
+.map-legend span { display:inline-flex; align-items:center; gap:6px; }
+.map-legend i { display:inline-block; width:10px; height:10px; border-radius:50%; }
+.dot-retirada { background:#111827; }
+.dot-entrega { background:#C2410C; }
+.address-results { border:1px solid #E6D9CD; border-radius:12px; overflow:hidden; max-height:240px; overflow-y:auto; }
+.address-results li + li { border-top:1px solid #F1E5D8; }
+.address-results button { display:flex; gap:10px; width:100%; text-align:left; padding:10px 12px; font-size:13px; min-height:44px; }
+.address-results button:hover, .address-results button:focus-visible { background:#FFF7ED; }
+.route-chips { display:flex; flex-wrap:wrap; gap:8px; }
+.route-chip { display:inline-flex; align-items:center; gap:6px; padding:6px 10px; border-radius:9px; background:#FFF7ED; border:1px solid #FED7AA; color:#9A3412; font-size:12px; font-weight:700; }
+.deadline-badge, .late-badge, .ontime-badge { display:inline-flex; align-items:center; gap:5px; padding:5px 9px; border-radius:8px; font-size:11px; font-weight:800; }
+.deadline-badge { background:#edf3ff; color:#3b63a8; }
+.late-badge { background:#FEF2F2; color:#B91C1C; }
+.ontime-badge { background:#e8f7ed; color:#24734b; }
 @media (max-width:1023px) {
   .app-header { height:68px; padding:0 20px; }
   .app-main { padding:24px 20px calc(104px + env(safe-area-inset-bottom)); }

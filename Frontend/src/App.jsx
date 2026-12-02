@@ -86,7 +86,7 @@ function Workspace({ session, onSwitch, onMissing, notify }) {
   function confirmAction() {
     if (confirm.kind === 'excluir') {
       runAction('excluir', async () => {
-        await api.deleteRestaurante(session.id);
+        await (session.type === 'restaurante' ? api.deleteRestaurante(session.id) : api.deleteMotoboy(session.id));
         onSwitch();
       }, 'Cadastro excluído.');
     } else {

@@ -49,6 +49,7 @@ export const api = {
   deleteRestaurante: (id) => request(`/restaurantes/${id}`, { method: 'DELETE' }),
   getEntregasRestaurante: (id, signal) => get(`/restaurantes/${id}/entregas`, signal),
   getMotoboys: (signal) => get('/motoboys', signal),
+  deleteMotoboy: (id) => request(`/motoboys/${id}`, { method: 'DELETE' }),
   getMotoboy: (id, signal) => get(`/motoboys/${id}`, signal),
   createMotoboy: (body) => request('/motoboys', { method: 'POST', body }),
   updateMotoboy: (id, body) => request(`/motoboys/${id}`, { method: 'PUT', body }),
@@ -57,6 +58,9 @@ export const api = {
   getEntregas: (signal) => get('/entregas', signal),
   getEntrega: (id, signal) => get(`/entregas/${id}`, signal),
   getDisponiveis: (signal) => get('/entregas/disponiveis', signal),
+  estimarEntrega: (restauranteId, latitude, longitude, signal) =>
+    get(`/entregas/estimativa?${new URLSearchParams({ restauranteId, latitude, longitude })}`, signal),
+  getRotaEntrega: (id, signal) => get(`/entregas/${id}/rota`, signal),
   createEntrega: (body) => request('/entregas', { method: 'POST', body }),
   aceitarEntrega: (id, motoboyId) => request(`/entregas/${id}/aceitar`, { method: 'PATCH', body: { motoboyId } }),
   updateEntregaStatus: (id, status) => request(`/entregas/${id}/status`, { method: 'PATCH', body: { status } }),

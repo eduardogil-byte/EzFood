@@ -1,262 +1,254 @@
-# EzFood — intermediação de entregas
+# EzFood — API de intermediação de entregas
 
-**Integrantes:** [preencher nomes completos]
+**Integrantes:** Artur da Costa, Eduardo M. Gil e Antônio Comin
 
-O EzFood conecta restaurantes a motoboys cadastrados. O restaurante solicita uma entrega, os motoboys consultam as solicitações disponíveis e o primeiro a aceitar assume a entrega. O restaurante acompanha o andamento até a conclusão. O destinatário não possui conta.
+Trabalho Prático do 3º trimestre: API RESTful em Spring Boot com três entidades, regras de negócio na camada de serviço, DTOs com validação e tratamento global de erros. O projeto inclui um frontend React opcional (pasta `Frontend/`) com mapa real.
 
-Backend Java 17, Spring Boot 4.1.1, Spring MVC, Spring Data JPA, Bean Validation, Maven e H2. Foram preservados os pacotes `controller`, `dto`, `entity`, `repository`, `service` e `exception`. Não há novas dependências.
+## Tema
 
-## Entidades e relacionamentos
+O EzFood conecta **restaurantes** a **motoboys**. O restaurante escolhe no mapa o endereço do cliente e solicita uma entrega; o backend calcula a rota real, a distância, o tempo estimado e o valor do frete. Os motoboys veem as entregas disponíveis e o primeiro a aceitar assume a corrida. O restaurante acompanha o andamento até a conclusão. Se a entrega for concluída com atraso, o motoboy recebe uma penalidade.
 
-- **Restaurante:** id, nome, CNPJ único, categoria, endereço de retirada e ativo.
-- **Motoboy:** id, nome, telefone, e-mail único, ativo, disponível e data/hora de cadastro automática.
-- **Entrega:** a entidade e tabela internas `Pedido` foram reaproveitadas. Contém restaurante obrigatório, motoboy opcional até a aceitação, descrição do conteúdo, nome do destinatário, endereços de retirada e entrega, referência e observações opcionais, datas de criação/aceitação/conclusão e status.
-- Restaurante e motoboy podem ter várias entregas no histórico; cada entrega pertence a um restaurante e, após aceita, a um motoboy. Os vínculos são `ManyToOne`, sem exclusão em cascata.
-- O endereço de retirada é copiado do restaurante na criação para preservar o histórico. Alterar o cadastro não altera entregas anteriores.
-- O restaurante com qualquer entrega vinculada não pode ser excluído (409); pode ser desativado por PUT.
-- Não há clientes compradores, produtos, cardápio, carrinho, pagamento ou valores de venda.
+| Papel no enunciado | Entidade no EzFood | Destaques |
+|---|---|---|
+| Entidade Base 1 | **Restaurante** | CNPJ único, busca por nome (query method), endereço de retirada com coordenadas |
+| Entidade Base 2 | **Motoboy** | E-mail único, data de cadastro automática, bloqueio por atraso |
+| Entidade Central | **Entrega** | Liga um restaurante e um motoboy; distância, tempo, frete, prazo e status |
 
-O status usa `EnumType.STRING`. O banco garante unicidade de CNPJ/e-mail, chaves estrangeiras e campos obrigatórios. Há índices por status, restaurante e motoboy/status.
+## Tecnologias
 
-## Quatro regras de negócio
+Java 17, Spring Boot 4.1.1 (Web MVC, Data JPA, Validation, DevTools), H2 em memória e Maven. Para os mapas, serviços gratuitos do OpenStreetMap: **OSRM** (rotas, chamado pelo backend) e **Nominatim** (busca de endereços, chamado pelo frontend). Não é necessária nenhuma chave de API.
 
-1. **RN1 — Disponibilidade:** somente restaurante cadastrado e ativo cria entregas. Somente motoboy cadastrado, ativo e disponível aceita. Desativação ou indisponibilidade não cancela entregas em andamento.
-2. **RN2 — Limite:** o motoboy pode ter no máximo uma entrega ativa (`ACEITA`, `RETIRADA` ou `EM_ROTA`). A conclusão libera a vaga; a disponibilidade cadastrada continua sendo verificada.
-3. **RN3 — Dados automáticos:** o Service gera IDs pelo banco, data/hora de cadastro/criação, status inicial `DISPONIVEL`, data de aceitação e data de conclusão. Esses campos não pertencem aos DTOs de entrada. O relógio `Clock` é injetável; datas são locais do servidor, sem offset.
-4. **RN4 — Aceitação exclusiva e transições:** a aceitação ocorre em uma transação com `PESSIMISTIC_WRITE` na entrega e depois no motoboy. O bloqueio da entrega impede dois responsáveis; o bloqueio do motoboy serializa aceitações de entregas diferentes e protege o limite. O perdedor recebe 409. Alterações de status também bloqueiam a entrega. Atualização do cadastro/disponibilidade bloqueia o respectivo registro; criação bloqueia o restaurante para coordenar com desativação/exclusão.
-
-Fluxo obrigatório:
+Pacotes em `src/main/java/com/example/ezfood`:
 
 ```text
-DISPONIVEL -> ACEITA -> RETIRADA -> EM_ROTA -> ENTREGUE
-DISPONIVEL -> CANCELADA
+controller   → recebe as requisições HTTP e devolve ResponseEntity (sem regra de negócio)
+service      → regras de negócio, cálculos e transações (@Transactional)
+repository   → interfaces que estendem JpaRepository, com query methods
+entity       → entidades JPA (@Entity) e o enum StatusEntrega
+dto          → records de entrada/saída com Bean Validation; as entidades nunca são expostas
+exception    → GlobalExceptionHandler (@RestControllerAdvice) e exceções da aplicação
+config       → parâmetros das regras de negócio lidos do application.properties
 ```
 
-`ACEITA` só é alcançada pela operação de aceitar, que exige o ID do motoboy. O PATCH de status permite avançar as etapas seguintes ou cancelar quando `DISPONIVEL`. Não permite pular, voltar, repetir etapas, cancelar após aceitar ou alterar estados finais. Não há prazo de dez minutos para cancelamento. `dataConclusao` é preenchida somente em `ENTREGUE`.
+## Modelo de dados
 
-## Executar e testar
-
-Requer JDK 17 ou superior. Configure `JAVA_HOME` e PATH. Use Maven instalado ou o wrapper do projeto. A primeira execução requer acesso ao Maven Central.
-
-```powershell
-java -version
-mvn clean verify
-mvn spring-boot:run
+```text
+Restaurante (1) ──< (N) Entrega (N) >── (1) Motoboy
 ```
 
-Com o wrapper no Windows: ` .\mvnw.cmd clean verify` e ` .\mvnw.cmd spring-boot:run`.
-No Linux/macOS: `./mvnw clean verify` e `./mvnw spring-boot:run`.
+- **Restaurante**: `id`, `nome`, `cnpj` (único), `categoria`, `enderecoRetirada`, `latitude`, `longitude`, `ativo`. `@OneToMany(mappedBy = "restaurante")`.
+- **Motoboy**: `id`, `nome`, `telefone`, `email` (único), `ativo`, `disponivel`, `dataCadastro` (automática), `bloqueadoAte` (nulo se não estiver bloqueado). `@OneToMany(mappedBy = "motoboy")`.
+- **Entrega**: `id`, `restaurante` (`@ManyToOne`, obrigatório), `motoboy` (`@ManyToOne`, preenchido ao aceitar), `descricaoConteudo`, `nomeDestinatario`, `enderecoRetirada` + coordenadas (cópia do restaurante no momento da criação), `enderecoEntrega` + coordenadas, `referenciaEntrega`, `observacoes`, `distanciaKm`, `tempoEstimadoMinutos`, `valorFrete`, `dataCriacao`, `dataAceitacao`, `prazoEntrega`, `dataConclusao`, `atrasada`, `status`.
+- `status` usa `@Enumerated(EnumType.STRING)`: `DISPONIVEL`, `ACEITA`, `RETIRADA`, `EM_ROTA`, `ENTREGUE`, `CANCELADA`.
+- O esquema é gerado automaticamente pelo Hibernate (`ddl-auto=update`), com chaves estrangeiras e índices por status, restaurante e motoboy.
 
-No Windows PowerShell deste ambiente, o wrapper existente falhou ao indexar `Target[0]` de um diretório comum. A validação foi realizada com o Maven 3.8.5 já instalado em cache e JDK 17.0.18, sem alterar as versões do projeto. Se esse erro ocorrer, use o Maven instalado diretamente.
+## Regras de negócio
 
-API: `http://localhost:8080`, sem prefixo `/api`.
+Todas ficam nos `@Service` (`EntregaService`, `MotoboyService`, `RestauranteService`); os controllers só chamam o serviço e montam o `ResponseEntity`. Os valores numéricos podem ser ajustados no `application.properties` (seção [Configuração](#configuração)).
 
-### H2
+**RN1 — Disponibilidade/Status.** Só um restaurante **ativo** pode solicitar entregas. Só um motoboy **ativo, disponível e não bloqueado** pode aceitar. Só uma entrega com status `DISPONIVEL` pode ser aceita: a aceitação trava a entrega no banco (`PESSIMISTIC_WRITE`), então, se dois motoboys aceitarem ao mesmo tempo, um recebe 200 e o outro 409.
 
-Configuração em `src/main/resources/application.properties`:
+**RN2 — Limites.** Um motoboy pode ter no máximo **1 entrega ativa** (`ACEITA`, `RETIRADA` ou `EM_ROTA`); a conclusão libera a vaga. Além disso, o destino precisa estar a no máximo **15 km** de rota do restaurante (raio de atendimento).
 
-```properties
-spring.datasource.url=jdbc:h2:mem:ifood
-spring.datasource.driver-class-name=org.h2.Driver
-spring.datasource.username=sa
-spring.datasource.password=
-spring.jpa.hibernate.ddl-auto=update
-spring.jpa.open-in-view=false
-spring.h2.console.enabled=true
-spring.h2.console.path=/h2-console
+**RN3 — Cálculos automáticos.** Nenhum destes valores é aceito via JSON; o backend calcula todos:
+
+- **Distância e tempo estimado:** rota real pelas ruas, obtida do OSRM a partir das coordenadas da retirada e do destino.
+- **Frete:** `R$ 5,00 + R$ 1,50 × km`, arredondado em centavos. Ex.: 1,45 km → R$ 7,18.
+- **Prazo de entrega** (definido na aceitação): `data de aceitação + 15 min de retirada + tempo estimado da rota`.
+- Datas de cadastro, criação, aceitação e conclusão; status inicial `DISPONIVEL`; cópia do endereço de retirada (alterar o restaurante depois não muda o histórico).
+
+**RN4 — Penalidade por atraso.** Ao concluir (`ENTREGUE`), se a conclusão passar de `prazoEntrega + 10 min de tolerância`, a entrega fica com `atrasada = true` e o motoboy é **bloqueado por 2 horas** (`bloqueadoAte`). Durante o bloqueio, qualquer tentativa de aceitar uma nova entrega retorna 409. Entregas no prazo ficam com `atrasada = false`.
+
+**Regras complementares.**
+
+- Fluxo de status obrigatório, sem pular, voltar ou repetir etapas:
+
+  ```text
+  DISPONIVEL -> ACEITA -> RETIRADA -> EM_ROTA -> ENTREGUE
+  DISPONIVEL -> CANCELADA
+  ```
+
+  `ACEITA` só é alcançada pelo endpoint de aceitação (que identifica o motoboy). Cancelar só é possível enquanto a entrega está `DISPONIVEL`.
+- Restaurante ou motoboy com entregas vinculadas não pode ser excluído (409); o cadastro pode ser desativado com `PUT`.
+
+## Mapa, distância e tempo estimado
+
+1. **Endereço real:** no frontend, o restaurante busca o endereço (Nominatim/OpenStreetMap), escolhe um resultado e pode ajustar o ponto clicando no mapa ou arrastando o marcador. A API recebe o texto do endereço **e** as coordenadas (`latitude`/`longitude`).
+2. **Rota:** o `RotaService` consulta o OSRM (`router.project-osrm.org`), que devolve a distância e a duração pelas ruas e o traçado para desenhar no mapa.
+3. **Sem internet ou com o OSRM fora do ar:** a entrega nunca deixa de ser criada. O serviço usa a distância em linha reta (fórmula de Haversine) × 1,3 e uma velocidade média de 25 km/h. A resposta indica `rotaReal: false` nesse caso.
+4. **Simulação antes de criar:** `GET /entregas/estimativa` devolve distância, tempo, frete e se o destino está dentro do raio, para o frontend mostrar o resultado enquanto o endereço é escolhido.
+
+O frontend também oferece links para abrir a rota no Google Maps e no Waze.
+
+## Executar
+
+Requer **JDK 17+**. A primeira execução baixa as dependências do Maven Central.
+
+```bash
+./mvnw spring-boot:run          # Linux/macOS
+.\mvnw.cmd spring-boot:run      # Windows (ou: mvn spring-boot:run)
 ```
 
-Console: `http://localhost:8080/h2-console`, URL JDBC acima, usuário `sa`, senha vazia. O banco é em memória e perde os dados ao encerrar a aplicação. Não há carga inicial.
+API em `http://localhost:8080` (sem prefixo `/api`).
 
-**Mudança de modelo:** encerre a aplicação antiga e inicie a nova para recriar o H2 em memória. `ddl-auto=update` não é uma migração dos antigos clientes/pedidos: se tiver personalizado a URL para banco persistente, faça backup e uma migração explícita antes de usar esta versão. Não há conversão automática de dados antigos.
+**Console H2:** `http://localhost:8080/h2-console`, JDBC URL `jdbc:h2:mem:ezfood`, usuário `sa`, senha vazia. O banco é em memória: reiniciar a aplicação apaga os dados.
 
-## Endpoints completos
+**Frontend (opcional):** com o backend rodando, em outro terminal:
 
-POST, PUT e PATCH usam `Content-Type: application/json`. PUT exige o cadastro completo. IDs de entrada devem ser inteiros positivos. Listagens retornam arrays sem paginação e sem ordem garantida.
+```bash
+cd Frontend
+npm install
+npm run dev
+```
 
-| Método | Rota | Entrada | Sucesso |
+Acesse `http://localhost:5173`. O Vite encaminha `/api/...` para `http://localhost:8080`. Mais detalhes em `Frontend/README.md`.
+
+**Postman:** importe `EzFood.postman_collection.json` (na raiz). As requisições estão na ordem de um fluxo completo e salvam os IDs criados em variáveis.
+
+## Endpoints
+
+POST, PUT e PATCH usam `Content-Type: application/json`. Listagens retornam arrays.
+
+| Método | Rota | Descrição | Sucesso |
 |---|---|---|---|
-| POST | `/restaurantes` | RestauranteRequestDTO | 201 |
-| GET | `/restaurantes` | — | 200 |
-| GET | `/restaurantes/busca?nome=Pizza` | Busca parcial por nome, preservada | 200 |
-| GET | `/restaurantes/{id}` | — | 200 |
-| PUT | `/restaurantes/{id}` | RestauranteRequestDTO | 200 |
-| DELETE | `/restaurantes/{id}` | — | 204 |
-| GET | `/restaurantes/{id}/entregas` | — | 200 |
-| POST | `/motoboys` | MotoboyRequestDTO | 201 |
-| GET | `/motoboys` | — | 200 |
-| GET | `/motoboys/{id}` | — | 200 |
-| PUT | `/motoboys/{id}` | MotoboyRequestDTO | 200 |
-| PATCH | `/motoboys/{id}/disponibilidade` | DisponibilidadeRequestDTO | 200 |
-| GET | `/motoboys/{id}/entregas` | — | 200 |
-| POST | `/entregas` | EntregaRequestDTO | 201 |
-| GET | `/entregas` | — | 200 |
-| GET | `/entregas/{id}` | — | 200 |
-| GET | `/entregas/disponiveis` | — | 200 |
-| PATCH | `/entregas/{id}/aceitar` | AceitarEntregaRequestDTO | 200 |
-| PATCH | `/entregas/{id}/status` | StatusEntregaRequestDTO | 200 |
+| POST | `/restaurantes` | Cadastrar restaurante | 201 |
+| GET | `/restaurantes` | Listar todos | 200 |
+| GET | `/restaurantes/busca?nome={texto}` | Buscar por nome (parcial, sem diferenciar maiúsculas) | 200 |
+| GET | `/restaurantes/{id}` | Buscar por ID | 200 |
+| PUT | `/restaurantes/{id}` | Atualizar cadastro completo | 200 |
+| DELETE | `/restaurantes/{id}` | Excluir (409 se houver entregas) | 204 |
+| GET | `/restaurantes/{id}/entregas` | Entregas do restaurante | 200 |
+| POST | `/motoboys` | Cadastrar motoboy | 201 |
+| GET | `/motoboys` | Listar todos | 200 |
+| GET | `/motoboys/busca?nome={texto}` | Buscar por nome | 200 |
+| GET | `/motoboys/{id}` | Buscar por ID | 200 |
+| PUT | `/motoboys/{id}` | Atualizar cadastro completo | 200 |
+| PATCH | `/motoboys/{id}/disponibilidade` | Ligar/desligar disponibilidade | 200 |
+| DELETE | `/motoboys/{id}` | Excluir (409 se houver entregas) | 204 |
+| GET | `/motoboys/{id}/entregas` | Entregas do motoboy | 200 |
+| POST | `/entregas` | Criar entrega (IDs + destino no JSON) | 201 |
+| GET | `/entregas` | Listar todas | 200 |
+| GET | `/entregas/disponiveis` | Entregas aguardando motoboy | 200 |
+| GET | `/entregas/estimativa?restauranteId=&latitude=&longitude=` | Simular distância, tempo e frete | 200 |
+| GET | `/entregas/{id}` | Buscar por ID | 200 |
+| GET | `/entregas/{id}/rota` | Traçado da rota para o mapa | 200 |
+| PATCH | `/entregas/{id}/aceitar` | Motoboy aceita a entrega | 200 |
+| PATCH | `/entregas/{id}/status` | Avançar etapa ou cancelar | 200 |
 
-Todos retornam DTOs de saída (cadastro completo ou entrega completa); listagens retornam arrays. DELETE retorna corpo vazio. Consultas de relacionamentos de restaurante/motoboy inexistente retornam 404; cadastros existentes sem entregas retornam `[]`. As rotas antigas `/clientes`, `/pedidos` e `/{id}/pedidos` foram retiradas.
+## Exemplos
 
-## Exemplos JSON
+Os IDs, horários e distâncias abaixo são ilustrativos. Use os IDs devolvidos pela API.
 
-Use os IDs efetivamente retornados pelo cadastro. Os IDs e horários abaixo são ilustrativos.
-
-### Cadastrar restaurante — POST /restaurantes
+**Cadastrar restaurante** — `POST /restaurantes`
 
 ```json
 {
   "nome": "EzFood Burgers",
-  "cnpj": "12345678000190",
+  "cnpj": "12.345.678/0001-90",
   "categoria": "Hamburgueria",
-  "enderecoRetirada": "Rua das Flores, 100, Centro",
+  "enderecoRetirada": "Avenida Paulista, 1578 - Bela Vista, São Paulo - SP",
+  "latitude": -23.561414,
+  "longitude": -46.655881,
   "ativo": true
 }
 ```
 
-Saída 201: mesmo cadastro acrescido de `"id": 1`. O mesmo corpo é usado em PUT; para desativar, envie `ativo: false`.
+O CNPJ pode ter pontuação; é gravado só com os 14 dígitos. O mesmo corpo é usado no `PUT` (para desativar, envie `"ativo": false`).
 
-Nome/categoria são obrigatórios, até 255 caracteres; endereço até 500. CNPJ deve ter 14 dígitos após remover pontuação; a unicidade é aplicada ao valor normalizado. Não há validação de dígitos verificadores. Textos do cadastro têm espaços externos removidos.
+**Cadastrar motoboy** — `POST /motoboys`
 
-### Cadastrar motoboy — POST /motoboys
+```json
+{ "nome": "Ana Silva", "telefone": "11999999999", "email": "ana@example.com", "ativo": true, "disponivel": true }
+```
+
+Resposta 201 com `id`, `dataCadastro` gerada pelo servidor e `bloqueadoAte: null`.
+
+**Simular** — `GET /entregas/estimativa?restauranteId=1&latitude=-23.5874&longitude=-46.6576`
 
 ```json
 {
-  "nome": "Ana Silva",
-  "telefone": "11999999999",
-  "email": "ana@example.com",
-  "ativo": true,
-  "disponivel": true
+  "distanciaKm": 4.12,
+  "tempoEstimadoMinutos": 9,
+  "valorFrete": 11.18,
+  "raioMaximoKm": 15.0,
+  "dentroDoRaio": true,
+  "rotaReal": true,
+  "trajeto": [[-23.561414, -46.655881], [-23.5701, -46.6563], [-23.5874, -46.6576]]
 }
 ```
 
-Saída 201:
-
-```json
-{
-  "id": 1,
-  "nome": "Ana Silva",
-  "telefone": "11999999999",
-  "email": "ana@example.com",
-  "ativo": true,
-  "disponivel": true,
-  "dataCadastro": "2026-11-17T15:00:00"
-}
-```
-
-Nome, telefone e e-mail obrigatórios, limites de 255, 30 e 255 caracteres. E-mail válido, único, normalizado para minúsculas. Não há validação de operadora/DDD. Ambos os booleanos são obrigatórios, inclusive em PUT. O PUT permite ativar/desativar e editar a disponibilidade sem alterar a data de cadastro.
-
-PATCH `/motoboys/1/disponibilidade`:
-
-```json
-{"disponivel": false}
-```
-
-`disponivel` é a preferência do motoboy; estar ocupado é determinado pela entrega ativa. Não é alterado automaticamente na aceitação/conclusão.
-
-### Criar entrega — POST /entregas
+**Criar entrega** — `POST /entregas`
 
 ```json
 {
   "restauranteId": 1,
   "descricaoConteudo": "Duas marmitas e uma bebida",
   "nomeDestinatario": "João Souza",
-  "enderecoEntrega": "Rua das Palmeiras, 250, apartamento 12",
-  "referenciaEntrega": "Prédio ao lado da farmácia",
-  "observacoes": "Entregar na portaria"
+  "enderecoEntrega": "Parque Ibirapuera, Portão 3 - Vila Mariana, São Paulo - SP",
+  "latitudeEntrega": -23.5874,
+  "longitudeEntrega": -46.6576,
+  "referenciaEntrega": "Em frente ao portão",
+  "observacoes": "Ligar ao chegar"
 }
 ```
 
-`restauranteId`, descrição, destinatário e endereço são obrigatórios. Descrição/endereço/referência têm limite de 500 caracteres, destinatário 255, observações 1000. Referência e observações podem ser omitidas ou nulas. Não envie motoboy, datas, status inicial ou endereço de retirada: são definidos pelo backend.
+Resposta 201 (resumida): `status: "DISPONIVEL"`, `motoboyId: null`, `distanciaKm`, `tempoEstimadoMinutos`, `valorFrete`, `dataCriacao` e a cópia do endereço/coordenadas de retirada. Campos como `status`, `distanciaKm` ou `valorFrete` enviados no JSON são ignorados.
 
-Saída 201:
+**Aceitar** — `PATCH /entregas/1/aceitar` com `{"motoboyId": 1}`. Retorna a entrega com `status: "ACEITA"`, `dataAceitacao` e `prazoEntrega`.
 
-```json
-{
-  "id": 1,
-  "restauranteId": 1,
-  "restauranteNome": "EzFood Burgers",
-  "motoboyId": null,
-  "motoboyNome": null,
-  "descricaoConteudo": "Duas marmitas e uma bebida",
-  "nomeDestinatario": "João Souza",
-  "enderecoRetirada": "Rua das Flores, 100, Centro",
-  "enderecoEntrega": "Rua das Palmeiras, 250, apartamento 12",
-  "referenciaEntrega": "Prédio ao lado da farmácia",
-  "observacoes": "Entregar na portaria",
-  "dataCriacao": "2026-11-17T15:00:00",
-  "dataAceitacao": null,
-  "dataConclusao": null,
-  "status": "DISPONIVEL"
-}
-```
+**Avançar etapas** — `PATCH /entregas/1/status`, uma chamada por etapa: `{"status": "RETIRADA"}`, depois `{"status": "EM_ROTA"}` e `{"status": "ENTREGUE"}`. A última preenche `dataConclusao` e `atrasada`. Para cancelar uma entrega ainda disponível: `{"status": "CANCELADA"}`.
 
-Os nomes relacionados são os atuais dos cadastros. O endereço de retirada representa o momento da criação.
+## Erros
 
-### Aceitar — PATCH /entregas/1/aceitar
+| Código | Quando |
+|---|---|
+| 400 | Falha de validação do DTO, JSON malformado, enum inexistente, parâmetro ausente ou com tipo errado |
+| 404 | Registro ou rota inexistente |
+| 405 | Verbo HTTP não suportado na rota |
+| 409 | Regra de negócio violada, CNPJ/e-mail duplicado, exclusão bloqueada ou disputa concorrente |
 
-```json
-{"motoboyId": 1}
-```
-
-Retorna 200 com a entrega completa, agora com `motoboyId: 1`, `motoboyNome: "Ana Silva"`, `status: "ACEITA"` e `dataAceitacao` gerada pelo servidor. A entrega deixa de aparecer em GET `/entregas/disponiveis`. Uma segunda aceitação retorna 409, inclusive sob concorrência.
-
-### Atualizar andamento — PATCH /entregas/1/status
-
-Envie cada etapa em uma requisição separada:
-
-```json
-{"status": "RETIRADA"}
-```
-
-```json
-{"status": "EM_ROTA"}
-```
-
-```json
-{"status": "ENTREGUE"}
-```
-
-Cada chamada retorna a entrega completa. A última preenche `dataConclusao`. Para cancelar uma entrega ainda disponível:
-
-```json
-{"status": "CANCELADA"}
-```
-
-## Erros HTTP
-
-- **200:** consultas/atualizações; **201:** cadastro/criação; **204:** exclusão sem corpo.
-- **400:** Bean Validation, JSON inválido, enum desconhecido ou parâmetro incompatível.
-- **404:** recurso ou rota inexistente.
-- **409:** regra de negócio, CNPJ/e-mail duplicado, integridade referencial ou conflito de bloqueio concorrente.
-
-O tratamento global existente foi preservado. Exemplo de erro:
+Todas as respostas de erro têm o mesmo formato, montado pelo `GlobalExceptionHandler`:
 
 ```json
 {
-  "dataHora": "2026-11-17T15:01:00",
+  "dataHora": "2026-12-01T21:01:00",
   "status": 409,
   "erro": "Conflict",
-  "mensagem": "Entrega não está disponível."
+  "mensagem": "Motoboy bloqueado até 01/12 às 23:01 por atraso em entrega anterior."
 }
 ```
 
-Erros de validação indicam os campos na mensagem. Não dependa do texto exato das mensagens padrão de validação.
+Em erros de validação, a mensagem lista os campos, por exemplo: `latitudeEntrega: é obrigatória; selecione o endereço no mapa`.
 
-## Testes e resultado da verificação
+## Configuração
 
-`EzFoodApiTests` usa MockMvc, contexto Spring completo, serviços transacionais e H2 separado (`ezfood-tests`, `create-drop`), com relógio fixo. As operações concorrentes usam duas threads, transações independentes e início coordenado, verificando HTTP 200/409 e o estado persistido. Cada cenário concorrente é repetido três vezes.
+Em `src/main/resources/application.properties`:
 
-A suíte cobre cadastros, criação, restaurante inativo, motoboy inativo/indisponível, limite de uma entrega em todas as etapas ativas, disponibilidade da solicitação, aceitação repetida, conclusão e liberação de vaga, todas as 36 combinações de status pelo PATCH, cancelamento, histórico do endereço, consultas, atualizações, exclusão, duplicidades, DTOs/erros HTTP e as duas formas de disputa concorrente. `EzFoodApplicationTests` verifica o carregamento do contexto.
+| Propriedade | Padrão | Uso |
+|---|---|---|
+| `ezfood.entregas.taxa-base` | 5.00 | Frete mínimo (RN3) |
+| `ezfood.entregas.valor-por-km` | 1.50 | Valor por km (RN3) |
+| `ezfood.entregas.raio-maximo-km` | 15 | Raio de atendimento (RN2) |
+| `ezfood.entregas.minutos-retirada` | 15 | Margem de retirada no prazo (RN3) |
+| `ezfood.entregas.tolerancia-atraso-minutos` | 10 | Tolerância antes da penalidade (RN4) |
+| `ezfood.entregas.horas-bloqueio` | 2 | Duração do bloqueio (RN4) |
+| `ezfood.rotas.osrm-habilitado` | true | Desligue para usar só a estimativa em linha reta |
+| `ezfood.rotas.osrm-url` | https://router.project-osrm.org | Servidor OSRM |
 
-Resultado no workspace: compilação aprovada e 60 testes aprovados, zero falhas/erros/ignorados. O comando final Maven `clean verify` concluiu com BUILD SUCCESS e gerou o JAR executável. Como outro processo mantinha o JAR antigo em `target` bloqueado, a validação completa foi executada em uma cópia idêntica de `src` e `pom.xml`, em `.maven-cache/validation`, sem encerrar o processo existente. Os relatórios finais estão em `.maven-cache/validation/target/surefire-reports` e o artefato em `.maven-cache/validation/target/EzFood-0.0.1-SNAPSHOT.jar`. Essa pasta de cache é local e está no gitignore. Encerre a instância antiga antes de executar `clean verify` no diretório principal.
+**Dica para demonstrar a RN4:** use `minutos-retirada=0` e `tolerancia-atraso-minutos=0`, aceite uma entrega curta e conclua alguns minutos depois do `prazoEntrega`. O motoboy passa a receber 409 ao tentar aceitar outra entrega.
 
-## Limitações e próximos passos
+## Testes
 
-Esta versão usa IDs nas operações de desenvolvimento. **IDs fornecidos pelo frontend não são autenticação segura. Autenticação e autorização serão necessárias antes de disponibilizar o sistema publicamente**, incluindo controle de quem pode consultar/alterar cada entrega e proteção dos dados do destinatário e do console H2.
+```bash
+./mvnw test
+```
 
-Não há distribuição automática, ranking, proximidade, notificações, WebSocket ou integrações externas. O frontend deve consultar periodicamente as entregas disponíveis. O frontend antigo permanece intacto e ainda usa contratos anteriores; sua adaptação fica para outra etapa.
+- `EzFoodApiTests`: testes de integração com MockMvc e H2 separado, OSRM desligado e um relógio controlado que simula a passagem do tempo. Cobrem cadastros, buscas, cálculos de distância/tempo/frete/prazo, raio máximo, penalidade por atraso (inclusive os limites da tolerância), bloqueio e liberação do motoboy, todas as 36 combinações de transição de status, exclusões bloqueadas, validações, códigos HTTP e aceitações simultâneas.
+- `CalculosDeEntregaTests`: testes unitários da fórmula de Haversine, da estimativa sem OSRM, do fallback quando o OSRM não responde e do cálculo do frete.
+- `EzFoodApplicationTests`: carregamento do contexto.
 
-Endereços são texto. Não há mapa, GPS, coordenadas ou quilometragem inventada. Futuramente poderão ser adicionados geocodificação, distância em quilômetros, rota entre retirada e entrega e mapa interativo, sem misturar esses cálculos com o fluxo atual.
+## Limitações
 
-Não há paginação nem ambiente de produção configurado. O H2 em memória é destinado a desenvolvimento. Os testes concorrentes verificam as regras no H2, sem substituir testes de carga.
+- Não há autenticação: o frontend apenas seleciona um perfil para demonstração. Antes de publicar seria preciso autenticação e autorização.
+- O OSRM e o Nominatim públicos são gratuitos e servem para demonstração, com limite de uso (cerca de 1 requisição por segundo). O perfil de rota é o de carro, uma aproximação para motos.
+- O H2 em memória é destinado ao desenvolvimento; não há paginação nas listagens.

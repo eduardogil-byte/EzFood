@@ -1,141 +1,67 @@
-# EzFood — frontend de entregas
+# EzFood — frontend
 
-Interface React para intermediação de entregas entre restaurantes e motoboys. Os dados operacionais vêm exclusivamente da API Spring Boot; não há cadastros ou entregas fictícios embutidos.
+Interface React para a API EzFood: restaurantes solicitam entregas escolhendo o destino num mapa real, e motoboys aceitam e acompanham as corridas. Todos os dados vêm da API Spring Boot; não há dados fictícios embutidos.
 
 ## Tecnologias
 
-React 19, Vite 6, Tailwind CSS 4 e Lucide React. Foram preservados os componentes de interface, a identidade visual, o cliente HTTP centralizado e o proxy existentes. Nenhuma biblioteca foi adicionada.
+React 19, Vite 6, Tailwind CSS 4, Lucide React e **Leaflet** com mapas do **OpenStreetMap**. A busca de endereços usa o **Nominatim** (OpenStreetMap). Nenhum serviço exige chave de API, mas os mapas e a busca precisam de internet.
 
-Paleta: laranja `#F97316`, botões `#C2410C`, grafite `#111827`, fundo `#FFF7ED` e cards `#FFFFFF`. Fontes: Plus Jakarta Sans e DM Sans, com fallback sem serifa.
+## Executar
 
-## Instalação e execução
+Inicie o backend na raiz do repositório (`./mvnw spring-boot:run` ou `.\mvnw.cmd spring-boot:run`). Em outro terminal:
 
-Requer Node.js compatível com as dependências instaladas (neste workspace foi usado Node 24.14.0) e backend EzFood atualizado com JDK 17 ou superior.
-
-Na raiz do repositório, inicie o backend:
-
-```powershell
-mvn spring-boot:run
-```
-
-Também é possível usar `.\mvnw.cmd spring-boot:run` no Windows ou `./mvnw spring-boot:run` no Linux/macOS. Caso o wrapper Windows apresente o problema preexistente de `Target[0]`, use uma instalação local do Maven.
-
-Em outro terminal:
-
-```powershell
+```bash
 cd Frontend
 npm install
 npm run dev
 ```
 
-No PowerShell, se a política de execução bloquear `npm.ps1`, use `npm.cmd` nos mesmos comandos.
+Acesse **http://localhost:5173**. O Vite encaminha `/api/...` para `http://localhost:8080` (configurado em `vite.config.js`), então não é preciso configurar CORS. `VITE_API_BASE=/api` já é o padrão (veja `.env.example`).
 
-Frontend: **http://localhost:5173**. Backend padrão: **http://localhost:8080**.
+No PowerShell, se a política de execução bloquear o `npm`, use `npm.cmd`. Use `npm install` (e não `npm ci`) na primeira vez, para registrar o Leaflet no `package-lock.json`.
 
-## Proxy e ambiente
+## Mapa e endereços reais
 
-O `vite.config.js` foi preservado. O navegador acessa `/api/...`; o Vite remove `/api` e encaminha ao backend:
+- **Cadastro do restaurante:** o endereço de retirada é buscado pelo nome (rua, número, bairro e cidade) e confirmado no mapa. Também é possível clicar no mapa, arrastar o marcador ou usar a localização do navegador.
+- **Nova entrega:** o mapa mostra o restaurante e o destino. Assim que o destino é escolhido, a API calcula a rota real e a tela mostra **distância, tempo estimado e frete**, com o trajeto desenhado. Destinos fora do raio de atendimento são sinalizados antes do envio.
+- **Detalhes da entrega:** mapa com retirada, destino e trajeto, além de links para abrir a rota no **Google Maps** ou no **Waze**.
+- **Cards e tabelas:** distância, tempo e frete de cada entrega; prazo para entregas em andamento; selo de "Entregue com atraso" ou "Entregue no prazo".
+- O texto do endereço pode ser complementado (número, apartamento). As coordenadas vêm sempre do ponto marcado no mapa. Ao mover o marcador, a tela sugere o endereço do novo ponto sem apagar o que foi digitado.
 
-```text
-/api/entregas -> http://localhost:8080/entregas
-```
+A busca só acontece ao clicar em **Buscar** ou pressionar Enter, como pede a política de uso do Nominatim (sem autocompletar a cada tecla).
 
-Mantenha `VITE_API_BASE=/api`, conforme `.env.example`. Essa variável já possui o mesmo valor padrão no cliente HTTP; não é obrigatório criar arquivo de ambiente para o desenvolvimento local.
+## Perfis e telas
 
-O proxy não é incluído no build estático. Em produção será necessário um reverse proxy equivalente, ou uma URL de API com política CORS apropriada. Não foi adicionado CORS ou qualquer alteração no backend.
+A tela inicial permite escolher **Restaurante** ou **Motoboy**, selecionar um cadastro existente ou criar um novo. A escolha fica no `localStorage` (chave `ezfood.perfil`). **Isso não é login:** é um modo de demonstração.
 
-## Seleção de perfil
+**Restaurante:** visão geral com totais, minhas entregas (busca e filtros), nova entrega com mapa, detalhes, cancelamento enquanto a entrega está disponível, e meu cadastro (edição com mapa, ativação/desativação e exclusão).
 
-A tela inicial permite escolher Restaurante ou Motoboy, selecionar um cadastro existente ou criar um novo.
+**Motoboy:** entregas disponíveis com distância e frete, entrega ativa com o botão da próxima etapa, histórico e cadastro. O botão de aceitar fica bloqueado quando o motoboy está inativo, indisponível, com entrega ativa ou **bloqueado por atraso** (a tela informa até quando).
 
-A seleção é armazenada na chave `ezfood.perfil` do localStorage, contendo somente `type` e `id`. O ID é obtido do cadastro selecionado ou da resposta de criação, sem IDs fixos. Antes de exibir o painel, o cadastro é consultado na API. Um 404 limpa a seleção e retorna à tela inicial; falhas de conexão permitem tentar novamente.
+No celular há navegação inferior; no desktop, menu lateral. Os painéis se atualizam a cada 5 segundos, com pausa quando a aba fica oculta.
 
-O botão “Trocar perfil” limpa a seleção. Bloqueios do localStorage não impedem usar a interface, mas impedem persistir a escolha.
-
-**Modo de demonstração:** isso não é login nem autenticação segura. O backend atual não verifica a identidade de quem consulta ou altera entregas. Autenticação, autorização e proteção dos dados serão necessárias antes de disponibilizar publicamente.
-
-## Telas e fluxos
-
-### Restaurante
-
-- **Visão geral:** totais reais de entregas, disponíveis, em andamento e concluídas, além das solicitações recentes.
-- **Minhas entregas:** listagem responsiva, pesquisa, filtros por situação e detalhes.
-- **Nova entrega:** conteúdo, destinatário, endereço de entrega, referência e observações opcionais. O restaurante vem do perfil; a retirada vem do seu cadastro.
-- **Detalhes:** endereços, conteúdo, destinatário, motoboy responsável, status e datas. O endereço de retirada preserva o histórico registrado pelo backend.
-- **Cancelamento:** somente em `DISPONIVEL`, mediante confirmação.
-- **Meu cadastro:** consulta, edição completa, ativação/desativação e exclusão. O backend impede excluir restaurante com entregas vinculadas.
-
-Restaurante inativo recebe um aviso e não pode solicitar entregas pela interface.
-
-### Motoboy
-
-- **Disponíveis:** disponibilidade pessoal, entrega ativa e solicitações disponíveis, com retirada, destino, conteúdo, destinatário e informações adicionais.
-- **Minha entrega:** acompanhamento e botões para a próxima etapa válida.
-- **Histórico:** entregas finalizadas do próprio motoboy.
-- **Cadastro:** consulta e edição de nome, telefone, e-mail, atividade e disponibilidade.
-
-Aceitar exige cadastro ativo, disponibilidade ligada e ausência de entrega ativa. O botão é bloqueado quando essas condições não são atendidas. A disponibilidade cadastrada não é alterada automaticamente na aceitação ou conclusão.
-
-No celular há navegação inferior, controles com alvos de toque adequados e conteúdo adaptado para telas pequenas. No desktop há sidebar.
-
-## Status e ações
+## Estrutura
 
 ```text
-DISPONIVEL -> ACEITA -> RETIRADA -> EM_ROTA -> ENTREGUE
-DISPONIVEL -> CANCELADA
+src/lib/api.js                 cliente HTTP da API (todas as rotas)
+src/lib/geo.js                 busca de endereços (Nominatim) e links de navegação
+src/lib/format.js              formatação de datas, km, minutos e moeda; regras de exibição
+src/components/Mapa.jsx        mapa Leaflet com marcadores e trajeto
+src/components/SeletorEndereco.jsx  busca + mapa + confirmação do endereço
+src/components/EntityModal.jsx formulários de restaurante, motoboy e entrega
 ```
-
-- Aceitação: `PATCH /entregas/{id}/aceitar`, com `{ "motoboyId": ID_SELECIONADO }`.
-- Andamento: `PATCH /entregas/{id}/status`, com `{ "status": "RETIRADA" }`, depois `EM_ROTA` e `ENTREGUE`.
-- Cancelamento: mesmo endpoint de status, com `CANCELADA`, somente enquanto disponível.
-- Disponibilidade: `PATCH /motoboys/{id}/disponibilidade`, com booleano `disponivel`.
-
-A interface nunca usa o endpoint de status para aceitar uma entrega. Não há prazo de dez minutos para cancelamento. O backend permanece responsável pelas regras e pela proteção contra concorrência.
-
-## Cliente HTTP e atualização
-
-`src/lib/api.js` centraliza todos os endpoints de restaurantes, motoboys e entregas. Os DTOs de entrada não incluem IDs gerados, status inicial, motoboy da criação, datas ou valores de venda.
-
-Os painéis sincronizam o perfil e as entregas automaticamente, com intervalo de 5 segundos após cada ciclo concluído. As consultas de cada ciclo podem buscar recursos distintos em paralelo; novos ciclos não se sobrepõem. Atualizações manuais e ações solicitam uma leitura nova. Em abas ocultas, o timer é pausado e as consultas são canceladas; ao retornar, os dados são atualizados.
-
-Não há repetição automática de aceitação. Se outro motoboy assumir a entrega, o 409 é exibido com a mensagem do backend e as listas são recarregadas.
-
-O cliente:
-
-- Mostra `mensagem` retornada pela API em erros 400/404/409.
-- Trata falha de conexão e timeout de 12 segundos.
-- Não interpreta corpo em respostas 204.
-- Informa quando os dados exibidos podem estar desatualizados e bloqueia ações dependentes deles.
-- Mantém os formulários abertos quando o backend rejeita a gravação.
-- Trata datas como data/hora local sem acrescentar UTC ou inventar fuso.
-
-O fluxo não utiliza clientes compradores, valores de produtos, faturamento, taxa de entrega ou contratos antigos.
 
 ## Build e testes
 
-```powershell
+```bash
 npm run build
 npm test
 ```
 
-Build estático: `Frontend/dist/`. Os testes usam o executor nativo do Node, sem bibliotecas adicionais. Cobrem o enum real do backend, transições, elegibilidade de aceitação, cancelamento, datas, ordenação, armazenamento de perfil e contratos HTTP, inclusive 204, 400, 404, 409, erro de rede e ausência de repetição da aceitação.
-
-Não existe script `lint` neste projeto; não foi adicionado um apenas para esta alteração.
-
-### Verificação realizada
-
-- Instalação concluída, build Vite aprovado e 18 testes Node aprovados.
-- Fluxos revisados com Playwright e backend Spring Boot real, sem respostas operacionais simuladas.
-- Como a instância existente em 8080 não respondeu, foi usada uma instância separada em 8081, com H2 exclusivo em memória, e Vite em 5174. Somente o navegador de QA encaminhou suas chamadas a essa instância. O proxy versionado continua apontando para 8080.
-- Os cadastros de teste foram criados durante a verificação nessa instância isolada; não fazem parte dos fontes ou de uma carga inicial.
-- Verificados: cadastro de ambos os perfis, seleção existente e persistência, criação/cancelamento, edição, restaurante inativo, disponibilidade, aceitação, bloqueio de segunda entrega, retirada, rota, conclusão, histórico, detalhes, conflito real 200/409, exclusão vinculada bloqueada, perfil inexistente e recuperação após falha de conexão.
-- O polling foi observado em execução, inclusive pausa por visibilidade e retomada. Não houve requisições simultâneas repetidas ao mesmo endpoint.
-- Revisão visual em desktop, tablet e celular: sidebar, navegação inferior, formulários, listas, tipografia, paleta, estados vazios e ausência de rolagem horizontal.
-
-O conceito Image Gen serviu de referência para a composição. Foram preservados a marca/ícones do projeto, os contratos reais e o cancelamento como ramificação, sem colocar `CANCELADA` como etapa depois de `ENTREGUE`.
+Os testes usam o executor nativo do Node e cobrem o cliente HTTP (incluindo estimativa, rota e exclusão), a formatação, a sessão, o bloqueio do motoboy e a conversão dos resultados do Nominatim para o padrão brasileiro de endereço.
 
 ## Limitações
 
-Sem autenticação, mapas, GPS, geocodificação, distâncias, pagamentos, ranking, distribuição automática ou notificações em tempo real. A organização dos endereços em um componente próprio permite adicionar mapas futuramente, sem renderizar um mapa fictício agora.
-
-O H2 padrão é em memória: reiniciar o backend apaga os cadastros e invalida seleções anteriores. Não há paginação no backend. As fontes externas possuem fallback local; falhas no carregamento delas podem alterar a aparência da tipografia.
+- Sem autenticação: qualquer pessoa pode escolher qualquer perfil.
+- Os serviços públicos do OpenStreetMap (mapas, Nominatim e OSRM) são gratuitos e destinados a uso leve. Sem internet, o mapa não carrega e a busca de endereços não funciona; a API continua calculando a distância em linha reta.
+- O H2 do backend é em memória: reiniciar o backend apaga os cadastros e a tela volta para a seleção de perfil.

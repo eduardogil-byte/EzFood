@@ -4,11 +4,24 @@ import jakarta.validation.constraints.*;
 import java.util.Locale;
 
 public record MotoboyRequestDTO(
-        @NotBlank @Size(max = 255) String nome,
-        @NotBlank @Size(max = 30) String telefone,
-        @NotBlank @Email @Size(max = 255) String email,
-        @NotNull Boolean ativo,
-        @NotNull Boolean disponivel
+        @NotBlank(message = "é obrigatório")
+        @Size(max = 255, message = "deve ter no máximo {max} caracteres")
+        String nome,
+
+        @NotBlank(message = "é obrigatório")
+        @Size(max = 30, message = "deve ter no máximo {max} caracteres")
+        String telefone,
+
+        @NotBlank(message = "é obrigatório")
+        @Email(message = "deve ser um e-mail válido")
+        @Size(max = 255, message = "deve ter no máximo {max} caracteres")
+        String email,
+
+        @NotNull(message = "é obrigatório")
+        Boolean ativo,
+
+        @NotNull(message = "é obrigatório")
+        Boolean disponivel
 ) {
     public MotoboyRequestDTO {
         nome = nome == null ? null : nome.strip();
